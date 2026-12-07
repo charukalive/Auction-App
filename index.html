@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auction Report Cleaner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS for Excel processing -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <!-- jsPDF for PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .drag-active { border-color: #3b82f6; background-color: #eff6ff; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800">
+
+    <!-- Navigation / Header -->
+    <nav class="bg-white border-b border-slate-200 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <div class="flex items-center gap-2">
+                    <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <span class="font-bold text-xl tracking-tight text-slate-900">Auction Report Converter</span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-full mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        
+        <!-- Controls Section -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8 max-w-5xl mx-auto">
+            <div class="flex flex-col md:flex-row gap-6 items-start md:items-end">
+                
+                <!-- File Input -->
+                <div class="w-full md:w-1/2">
+                    <label class="block text-sm font-medium text-slate-700 mb-2">Upload Source File (GeneralReport.xlsx)</label>
+                    <div id="drop-zone" class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-slate-300 border-dashed rounded-lg transition-colors cursor-pointer hover:border-blue-400">
+                        <div class="space-y-1 text-center">
+                            <svg class="mx-auto h-12 w-12 text-slate-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                                <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
+                            <div class="flex text-sm text-slate-600 justify-center">
+                                <label for="file-upload" class="relative cursor-pointer bg-white rounded-md font-medium text-blue-600 hover:text-blue-500 focus-within:outline-none">
+                                    <span>Upload a file</span>
+                                    <input id="file-upload" name="file-upload" type="file" class="sr-only" accept=".xlsx, .csv">
+                                </label>
+                                <p class="pl-1">or drag and drop</p>
+                            </div>
+                            <p class="text-xs text-slate-500">XLSX or CSV up to 10MB</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Report Title Input -->
+                <div class="w-full md:w-1/3">
+                    <label for="report-title" class="block text-sm font-medium text-slate-700 mb-2">Report Title</label>
+                    <input type="text" id="report-title" class="shadow-sm focus:ring-blue-500 focus:border-blue-500 block w-full sm:text-sm border-slate-300 rounded-md p-2.5 border" placeholder="e.g. Auction Sale No 48 16th December 2025">
+                </div>
+
+                <!-- Actions -->
+                <div class="flex gap-2">
+                    <button id="reset-btn" class="hidden px-4 py-2 border border-slate-300 shadow-sm text-sm font-medium rounded-md text-slate-700 bg-white hover:bg-slate-50 focus:outline-none">
+                        Reset
+                    </button>
+                </div>
+            </div>
+            
+            <div id="error-msg" class="hidden mt-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline" id="error-text"></span>
+            </div>
+        </div>
+
+        <!-- Results Section (Hidden by default) -->
+        <div id="results-area" class="hidden space-y-6">
+            
+            <!-- Action Bar -->
+            <div class="flex flex-col sm:flex-row justify-between items-center bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4 sm:mb-0">Preview Data <span id="row-count" class="text-sm font-normal text-slate-500 ml-2"></span></h2>
+                <div class="flex gap-3">
+                    <button id="download-xlsx" class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500">
+                        <svg class="mr-2 -ml-1 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        Download Neat Excel
+                    </button>
+                    <button id="download-pdf" class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500">
+                        <svg class="mr-2 -ml-1 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                        </svg>
+                        Download PDF
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table Preview -->
+            <div class="bg-white shadow-sm rounded-lg border border-slate-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200">
+                        <thead class="bg-slate-50">
+                            <tr id="table-header">
+                                <!-- Headers injected via JS -->
+                            </tr>
+                        </thead>
+                        <tbody id="table-body" class="bg-white divide-y divide-slate-200">
+                            <!-- Rows injected via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Initial Placeholder State -->
+        <div id="empty-state" class="text-center py-20 text-slate-400">
+            <svg class="mx-auto h-16 w-16 mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+            </svg>
+            <p class="text-lg">Upload a General Report file to begin.</p>
+        </div>
+
+    </main>
+
+    <script>
+        // --- State Management ---
+        let processedData = [];
+        let workbook = null;
+        
+        // --- DOM Elements ---
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-upload');
+        const resultsArea = document.getElementById('results-area');
+        const emptyState = document.getElementById('empty-state');
+        const tableHeader = document.getElementById('table-header');
+        const tableBody = document.getElementById('table-body');
+        const errorMsg = document.getElementById('error-msg');
+        const errorText = document.getElementById('error-text');
+        const reportTitleInput = document.getElementById('report-title');
+        const rowCountSpan = document.getElementById('row-count');
+        
+        // --- Event Listeners ---
+        
+        // Drag and Drop
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.add('drag-active'), false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.remove('drag-active'), false);
+        });
+
+        dropZone.addEventListener('drop', handleDrop, false);
+        fileInput.addEventListener('change', handleFiles, false);
+
+        document.getElementById('download-xlsx').addEventListener('click', downloadXLSX);
+        document.getElementById('download-pdf').addEventListener('click', downloadPDF);
+        document.getElementById('reset-btn').addEventListener('click', () => location.reload());
+
+        // --- Core Logic ---
+
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleFiles({ target: { files: files } });
+        }
+
+        function handleFiles(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // Auto-set title from filename if not set
+            if (!reportTitleInput.value) {
+                const name = file.name.replace(/\.[^/.]+$/, "").replace(/GeneralReport/i, "Auction Sale Report");
+                reportTitleInput.value = name;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    workbook = XLSX.read(data, { type: 'array' });
+                    processWorkbook(workbook);
+                } catch (err) {
+                    showError("Could not parse file. Please ensure it is a valid Excel file.");
+                    console.error(err);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function processWorkbook(wb) {
+            const firstSheetName = wb.SheetNames[0];
+            const worksheet = wb.Sheets[firstSheetName];
+            
+            // Read all data as raw JSON (array of arrays) first to find header
+            const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+            
+            // Heuristic to find the header row: look for "Lot No" or "Invoice No"
+            let headerRowIndex = 0;
+            for (let i = 0; i < Math.min(20, rawData.length); i++) {
+                const rowStr = JSON.stringify(rawData[i]).toLowerCase();
+                if (rowStr.includes("lot no") && rowStr.includes("invoice")) {
+                    headerRowIndex = i;
+                    break;
+                }
+            }
+
+            // Now read properly using the found header row
+            const jsonData = XLSX.utils.sheet_to_json(worksheet, { range: headerRowIndex });
+
+            if (jsonData.length === 0) {
+                showError("No data found in the uploaded file.");
+                return;
+            }
+
+            // --- MAPPING LOGIC ---
+            processedData = jsonData.map(row => {
+                const getVal = (key) => {
+                    if (row[key] !== undefined) return row[key];
+                    const lowerKey = key.toLowerCase();
+                    const foundKey = Object.keys(row).find(k => k.toLowerCase() === lowerKey);
+                    return foundKey ? row[foundKey] : "";
+                };
+
+                const getNum = (key) => {
+                    const val = getVal(key);
+                    if (typeof val === 'number') return val;
+                    if (!val) return 0;
+                    const parsed = parseFloat(String(val).replace(/,/g, ''));
+                    return isNaN(parsed) ? 0 : parsed;
+                };
+
+                const price = getNum('Purchased Price') || getNum('Final Price');
+                const totalWeight = getNum('Total Weight');
+                const askingPrice = getNum('Asking Price');
+                
+                const status = getVal('Status');
+                const highestBid = status.toLowerCase() === 'sold' ? price : (getNum('Registered Bid') || "");
+
+                const buyerCode = getVal('Buyer') || getVal('Buyer Code');
+                const buyerName = getVal('Buyer Name') || getVal('Final Buyer');
+                const userName = getVal('Buyer User Name') || getVal('User');
+
+                const total = price * totalWeight;
+                const priceWithVat = price > 0 ? (price * 1.18) : 0;
+
+                return {
+                    "Broker": getVal('Broker'),
+                    "Lot No": getVal('Lot No'),
+                    "Selling Mark": getVal('Selling Mark'),
+                    "Grade": getVal('Grade'),
+                    "Invoice No": getVal('Invoice No'),
+                    "Sub Elevation": getVal('Sub Elevation'),
+                    "Sale Code": getVal('Sale Code'),
+                    "RP": getVal('RP'),
+                    "RA": getVal('RA'),
+                    "Certification": getVal('Certifications') || getVal('Certification'),
+                    "Bags": getVal('Bags'),
+                    "Net Weight": getVal('Net Weight'),
+                    "Total Weight": totalWeight,
+                    "Asking Price": askingPrice || "",
+                    "Highest Bid": highestBid,
+                    "Bidder": buyerCode,
+                    "Status": status,
+                    "Final Buyer": buyerName,
+                    "User": userName,
+                    "Price": price || "",
+                    "Total": total > 0 ? total : "",
+                    "Price with VAT": priceWithVat > 0 ? parseFloat(priceWithVat.toFixed(2)) : ""
+                };
+            });
+
+            renderPreview();
+        }
+
+        const PREVIEW_COLUMNS = [
+            "Broker", "Lot No", "Selling Mark", "Grade", "Invoice No", 
+            "Sub Elevation", "Sale Code", "RP", "RA", "Certification", 
+            "Bags", "Net Weight", "Total Weight", "Asking Price", 
+            "Highest Bid", "Bidder", "Status", "Final Buyer", 
+            "User", "Price", "Total", "Price with VAT"
+        ];
+
+        // Column Config for PDF width ratios (Total ~100)
+        const PDF_COL_CONFIG = {
+            "Broker": { w: 3, align: 'left' },
+            "Lot No": { w: 4, align: 'center' },
+            "Selling Mark": { w: 10, align: 'left' },
+            "Grade": { w: 4, align: 'left' },
+            "Invoice No": { w: 4, align: 'left' },
+            "Sub Elevation": { w: 3, align: 'center' },
+            "Sale Code": { w: 6, align: 'left' },
+            "RP": { w: 2, align: 'center' },
+            "RA": { w: 2, align: 'center' },
+            "Certification": { w: 0, align: 'center' }, // Hide if space needed
+            "Bags": { w: 3, align: 'center' },
+            "Net Weight": { w: 3, align: 'right' },
+            "Total Weight": { w: 4, align: 'right' },
+            "Asking Price": { w: 4, align: 'right' },
+            "Highest Bid": { w: 4, align: 'right' },
+            "Bidder": { w: 4, align: 'center' },
+            "Status": { w: 4, align: 'center' },
+            "Final Buyer": { w: 12, align: 'left' }, // Important
+            "User": { w: 6, align: 'left' },
+            "Price": { w: 4, align: 'right' },
+            "Total": { w: 6, align: 'right' },
+            "Price with VAT": { w: 6, align: 'right' }
+        };
+
+        function renderPreview() {
+            if (processedData.length === 0) return;
+
+            emptyState.classList.add('hidden');
+            resultsArea.classList.remove('hidden');
+            errorMsg.classList.add('hidden');
+            document.getElementById('reset-btn').classList.remove('hidden');
+            rowCountSpan.textContent = `(${processedData.length} rows)`;
+
+            tableHeader.innerHTML = PREVIEW_COLUMNS.map(col => 
+                `<th scope="col" class="px-2 py-3 text-left text-xs font-bold text-slate-600 uppercase tracking-wider whitespace-nowrap bg-slate-100 border-b border-slate-200">${col}</th>`
+            ).join('');
+
+            const previewRows = processedData.slice(0, 50);
+            tableBody.innerHTML = previewRows.map((row, idx) => `
+                <tr class="${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'} hover:bg-blue-50 transition-colors border-b border-slate-100">
+                    ${PREVIEW_COLUMNS.map(col => {
+                        let val = row[col];
+                        let align = 'text-left';
+                        if (['Price', 'Total', 'Total Weight', 'Net Weight', 'Asking Price', 'Price with VAT'].includes(col)) {
+                            align = 'text-right font-mono';
+                            if (typeof val === 'number') val = val.toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 2});
+                        }
+                        if (['Lot No', 'RP', 'RA', 'Bags', 'Sub Elevation'].includes(col)) align = 'text-center';
+                        
+                        return `<td class="px-2 py-2 whitespace-nowrap text-xs text-slate-700 ${align}">${val}</td>`
+                    }).join('')}
+                </tr>
+            `).join('');
+        }
+
+        function downloadXLSX() {
+            if (processedData.length === 0) return;
+            const title = reportTitleInput.value || "Auction Report";
+
+            // Data Preparation
+            const wsData = [];
+            
+            // Row 1: Title (Merged later)
+            wsData.push([title.toUpperCase()]);
+            // Row 2: Empty
+            wsData.push([]);
+            // Row 3: Headers
+            wsData.push(PREVIEW_COLUMNS);
+
+            // Data
+            processedData.forEach(row => {
+                wsData.push(PREVIEW_COLUMNS.map(col => row[col]));
+            });
+
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+            // Column Widths
+            const wscols = PREVIEW_COLUMNS.map(col => {
+                let w = 8;
+                if(col.includes("Buyer") || col.includes("Mark")) w = 25;
+                if(col.includes("Sale")) w = 15;
+                if(col.includes("Price") || col.includes("Total")) w = 12;
+                return { wch: w };
+            });
+            ws['!cols'] = wscols;
+
+            // AutoFilter
+            ws['!autofilter'] = { ref: `A3:V${wsData.length}` };
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Auction Report");
+            XLSX.writeFile(wb, `${title}.xlsx`);
+        }
+
+        function downloadPDF() {
+            if (processedData.length === 0) return;
+
+            const { jsPDF } = window.jspdf;
+            // Landscape A4: 842pt x 595pt approx
+            const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+            
+            const title = reportTitleInput.value || "Auction Report";
+
+            // Header
+            doc.setFontSize(14);
+            doc.setFont("helvetica", "bold");
+            doc.text(title, 20, 30);
+            
+            doc.setFontSize(8);
+            doc.setFont("helvetica", "normal");
+            doc.setTextColor(100);
+            doc.text(`Generated: ${new Date().toLocaleDateString()}`, 20, 42);
+
+            // Prepare Data for AutoTable
+            const bodyData = processedData.map(row => {
+                return PREVIEW_COLUMNS.map(col => {
+                    let val = row[col];
+                    // Clean numbers for PDF display
+                    if (typeof val === 'number') {
+                         if (col.includes("Bags")) return val; // No decimals for bags
+                         return val.toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 2});
+                    }
+                    return val;
+                });
+            });
+
+            // Specific Styles for Columns
+            const columnStyles = {};
+            PREVIEW_COLUMNS.forEach((col, index) => {
+                const config = PDF_COL_CONFIG[col];
+                if (config) {
+                    columnStyles[index] = { 
+                        halign: config.align,
+                        cellWidth: 'auto' // Let autotable handle distribution based on content initially
+                    };
+                    // Manually force width for key fields if needed, 
+                    // but 'auto' with 'wrap' often works best for dense data.
+                    if (col === "Final Buyer") columnStyles[index] = { cellWidth: 100, halign: 'left' };
+                    if (col === "Selling Mark") columnStyles[index] = { cellWidth: 60, halign: 'left' };
+                }
+            });
+
+            doc.autoTable({
+                head: [PREVIEW_COLUMNS],
+                body: bodyData,
+                startY: 50,
+                theme: 'plain', // Clean base
+                
+                // Global Styles
+                styles: { 
+                    fontSize: 6, // Small font to fit all
+                    font: 'helvetica',
+                    cellPadding: 2,
+                    overflow: 'linebreak',
+                    lineColor: [220, 220, 220],
+                    lineWidth: 0.1,
+                    valign: 'middle'
+                },
+
+                // Header Styles (Blue bar)
+                headStyles: { 
+                    fillColor: [41, 128, 185], 
+                    textColor: 255, 
+                    fontStyle: 'bold',
+                    halign: 'center'
+                },
+
+                // Alternate Row Colors
+                bodyStyles: { textColor: 50 },
+                alternateRowStyles: { fillColor: [245, 247, 250] },
+
+                // Specific Columns
+                columnStyles: columnStyles,
+
+                // Margins
+                margin: { left: 15, right: 15, top: 50, bottom: 20 },
+                
+                // Hooks for clean page numbers
+                didDrawPage: function (data) {
+                    const str = 'Page ' + doc.internal.getNumberOfPages();
+                    doc.setFontSize(7);
+                    doc.setTextColor(150);
+                    const pageSize = doc.internal.pageSize;
+                    doc.text(str, pageSize.width - 40, pageSize.height - 10);
+                }
+            });
+
+            doc.save(`${title}.pdf`);
+        }
+
+        function showError(msg) {
+            errorText.textContent = msg;
+            errorMsg.classList.remove('hidden');
+        }
+
+    </script>
+</body>
+</html>
